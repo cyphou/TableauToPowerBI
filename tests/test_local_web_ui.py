@@ -13,7 +13,6 @@ import time
 import unittest
 import zipfile
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from urllib.parse import quote
 
@@ -442,29 +441,60 @@ class TestLocalHTTP(_LocalFixture):
                       "/%2e%2e/local_server.py", "/api/unknown"]:
             with self.subTest(route=route):
                 self.assertEqual(self.request(route)[0], 404)
-        self.assertEqual(json.loads(self.request("/api/jobs")[2]), {"jobs": []})
+        self.assertEqual(json.loads(self.request("/api/jobs")[2]),
+                         {"jobs": [], "folder_picker_open": False})
         self.popen.assert_not_called()
 
     def test_folder_picker_returns_selection_or_cancel_without_creating_a_job(self):
-        root = Mock()
-        dialog = Mock()
-        dialog.askdirectory.side_effect = [str(self.source), ""]
-        tkinter = SimpleNamespace(Tk=lambda: root, filedialog=dialog)
-
-        with patch.dict(sys.modules, {"tkinter": tkinter}):
-            for expected in [str(self.source), None]:
+        for expected in [str(self.source), None]:
+            with self.subTest(path=expected):
+                process = Mock(returncode=0)
+                process.communicate.return_value = (json.dumps(expected), "")
+                process.poll.return_value = 0
+                self.popen.side_effect = None
+                self.popen.return_value = process
                 status, _, body = self.post(
                     {"title": "Choose source"}, path="/api/pick-folder",
                 )
                 self.assertEqual(status, 200, body)
                 self.assertEqual(json.loads(body), {"path": expected})
+                process.communicate.assert_called_once_with(timeout=local.FOLDER_PICKER_TIMEOUT)
+                process.kill.assert_not_called()
+                self.assertEqual(self.popen.call_args.args[0][-1], "Choose source")
+                self.assertFalse(self.popen.call_args.kwargs["shell"])
+                self.assertEqual(json.loads(self.request("/api/jobs")[2]),
+                                 {"jobs": [], "folder_picker_open": False})
 
-        dialog.askdirectory.assert_called_with(
-            parent=root, title="Choose source", mustexist=True,
-        )
-        self.assertEqual(root.destroy.call_count, 2)
-        self.assertEqual(json.loads(self.request("/api/jobs")[2]), {"jobs": []})
-        self.popen.assert_not_called()
+    def test_folder_picker_timeout_kills_child_and_allows_another_request(self):
+        process = Mock()
+        process.poll.return_value = None
+        process.communicate.side_effect = [
+            subprocess.TimeoutExpired("picker", local.FOLDER_PICKER_TIMEOUT), ("", ""),
+        ]
+        retry = Mock(returncode=0)
+        retry.poll.return_value = 0
+        retry.communicate.return_value = ("null", "")
+        self.popen.side_effect = [process, retry]
+
+        status, _, body = self.post({}, path="/api/pick-folder")
+
+        self.assertEqual(status, 504)
+        self.assertEqual(json.loads(body)["code"], "folder_picker_timeout")
+        process.kill.assert_called_once()
+        process.communicate.assert_called_with()
+        self.assertFalse(json.loads(self.request("/api/jobs")[2])["folder_picker_open"])
+        self.assertEqual(self.post({}, path="/api/pick-folder")[0], 200)
+
+    def test_folder_picker_unavailable_does_not_leave_server_busy(self):
+        process = Mock(returncode=1)
+        process.poll.return_value = 1
+        process.communicate.return_value = ("", "Tk failure")
+        self.popen.side_effect = [process, OSError("Cannot start picker")]
+        for _ in range(2):
+            with self.assertLogs(local.logger, level="WARNING"):
+                status, _, _ = self.post({}, path="/api/pick-folder")
+            self.assertEqual(status, 503)
+            self.assertFalse(json.loads(self.request("/api/jobs")[2])["folder_picker_open"])
 
     def test_exact_host_rejection(self):
         for host in ["localhost:" + str(self.server.server_port), "127.0.0.1",
@@ -739,8 +769,10 @@ class TestLocalHTTP(_LocalFixture):
         self.assertEqual(status, 202)
         job_id = json.loads(body)["job"]["id"]
         try:
-            self.assertEqual(self.post(self.payload())[0], 409)
-            self.assertEqual(self.post({}, path="/api/pick-folder")[0], 409)
+            for payload, path in [(self.payload(), "/api/jobs"), ({}, "/api/pick-folder")]:
+                status, _, body = self.post(payload, path=path)
+                self.assertEqual(status, 409)
+                self.assertEqual(json.loads(body)["code"], "job_active")
             self.assertEqual(self.request("/api/download/" + job_id)[0], 409)
         finally:
             release.set()
@@ -748,12 +780,36 @@ class TestLocalHTTP(_LocalFixture):
         self.popen.assert_called_once()
 
     def test_active_picker_blocks_submission_without_launch(self):
-        self.server.jobs.picking = True
+        entered = threading.Event()
+        release = threading.Event()
+        result = []
+
+        def pick(timeout):
+            entered.set()
+            if not release.wait(4):
+                raise AssertionError("Folder picker was not released")
+            return ("null", "")
+
+        process = Mock(returncode=0)
+        process.poll.return_value = 0
+        process.communicate.side_effect = pick
+        self.popen.side_effect = None
+        self.popen.return_value = process
+        request = threading.Thread(target=lambda: result.append(self.post({}, path="/api/pick-folder")))
+        request.start()
         try:
-            self.assertEqual(self.post(self.payload())[0], 409)
+            self.assertTrue(entered.wait(3))
+            self.assertTrue(json.loads(self.request("/api/jobs")[2])["folder_picker_open"])
+            for payload, path in [(self.payload(), "/api/jobs"), ({}, "/api/pick-folder")]:
+                status, _, body = self.post(payload, path=path)
+                self.assertEqual(status, 409)
+                self.assertEqual(json.loads(body)["code"], "folder_picker_open")
         finally:
-            self.server.jobs.picking = False
-        self.popen.assert_not_called()
+            release.set()
+            request.join(5)
+        self.assertEqual(result[0][0], 200)
+        self.assertFalse(json.loads(self.request("/api/jobs")[2])["folder_picker_open"])
+        self.popen.assert_called_once()
 
     def test_artifact_inventory_and_html_sandbox(self):
         html = "<script>alert('not allowed')</script><h1>Report</h1>"

@@ -135,9 +135,8 @@ refresh, value/visual equivalence, Fabric deployment or N5 completion. Detailed
 measurements are recorded in the [roadmap](ROADMAP.md#local-browser-slice--bounded-delivery).
 
 1. Supply an existing **local source folder** and a separate **local output
-   folder** on this computer. They must not contain one another. Type or paste
-   paths; the delivered page uses manual entry. The backend's optional native
-   folder-picker endpoint is not exposed by a Browse control in this page.
+   folder** on this computer. They must not contain one another. Use **Browse…**
+   to select a folder, or enter its absolute path.
    This is not a browser upload service: this slice provides no folder/ZIP
    upload, cloud input, or Server task.
 2. Use the bulk route for one or many workbooks (`.twb`/`.twbx`). Standalone

@@ -42,6 +42,7 @@ MAX_LOG_LINE = 4096
 MAX_ARTIFACTS = 1000
 MIGRATION_TIMEOUT = 60 * 60
 DIAGNOSTIC_TIMEOUT = 30 * 60
+FOLDER_PICKER_TIMEOUT = 120
 MAX_ARCHIVE_BYTES = 2 * 1024 * 1024 * 1024
 MAX_ARCHIVE_FILES = 100000
 ARTIFACT_EXTENSIONS = {".html", ".json", ".png", ".jpg", ".jpeg", ".pbip", ".zip"}
@@ -329,19 +330,32 @@ def _terminate(process: subprocess.Popen) -> None:
         process.wait(timeout=5)
 
 
+class LocalBusy(RuntimeError):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
 class JobManager:
     def __init__(self):
         self.lock = threading.RLock()
         self.jobs = {}
         self.processes = {}
         self.stopping = False
-        self.picking = False
+        self.picker = None
+
+    def _check_idle(self):
+        if self.stopping:
+            raise LocalBusy("server_stopping", "The local server is stopping")
+        if self.picker is not None:
+            raise LocalBusy("folder_picker_open", "A folder dialog is already open")
+        if any(job["status"] in ACTIVE for job in self.jobs.values()):
+            raise LocalBusy("job_active", "Another job is already active")
 
     def submit(self, payload):
         request = validate_payload(payload)
         with self.lock:
-            if self.stopping or self.picking or any(j["status"] in ACTIVE for j in self.jobs.values()):
-                raise RuntimeError("Another job or folder dialog is already active")
+            self._check_idle()
             while len(self.jobs) >= MAX_JOBS:
                 del self.jobs[next(iter(self.jobs))]
             job_id = uuid.uuid4().hex
@@ -352,6 +366,35 @@ class JobManager:
             threading.Thread(target=self._run, args=(job,), daemon=True,
                              name=f"local-job-{job_id[:8]}").start()
             return job
+
+    def pick_folder(self, title):
+        with self.lock:
+            self._check_idle()
+            # On Windows the venv launcher can spawn another process that outlives a kill.
+            python = getattr(sys, "_base_executable", None) or sys.executable
+            process = subprocess.Popen(
+                [python, str(Path(__file__).with_name("folder_picker.py")), title],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, encoding="utf-8", errors="replace", shell=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            self.picker = process
+        try:
+            output, _ = process.communicate(timeout=FOLDER_PICKER_TIMEOUT)
+            if process.returncode != 0:
+                raise OSError(f"Folder picker exited with status {process.returncode}")
+            selected = json.loads(output)
+            if selected is not None and (not isinstance(selected, str) or not selected):
+                raise ValueError("Folder picker returned an invalid path")
+            return selected
+        finally:
+            try:
+                if process.poll() is None:
+                    process.kill()
+                    process.communicate()
+            finally:
+                with self.lock:
+                    self.picker = None
 
     def _run(self, job):
         process = None
@@ -461,6 +504,8 @@ class JobManager:
         with self.lock:
             self.stopping = True
             processes = list(self.processes.values())
+            if self.picker is not None and self.picker.poll() is None:
+                self.picker.kill()
         for process in processes:
             try:
                 _terminate(process)
@@ -589,7 +634,9 @@ class LocalHandler(BaseHTTPRequestHandler):
             elif path == "/api/jobs":
                 with self.server.jobs.lock:
                     jobs = list(self.server.jobs.jobs.values())
-                self._json(200, {"jobs": [self.server.jobs.snapshot(j) for j in reversed(jobs)]})
+                    picker_open = self.server.jobs.picker is not None
+                self._json(200, {"jobs": [self.server.jobs.snapshot(j) for j in reversed(jobs)],
+                                 "folder_picker_open": picker_open})
             elif path.startswith("/api/artifacts/"):
                 pieces = path.split("/", 4)
                 if len(pieces) != 5:
@@ -688,6 +735,8 @@ class LocalHandler(BaseHTTPRequestHandler):
                 self._json(404, {"error": "Not found"})
         except (ValueError, UnicodeError) as exc:
             self._json(400, {"error": str(exc)})
+        except LocalBusy as exc:
+            self._json(409, {"error": str(exc), "code": exc.code})
         except RuntimeError as exc:
             self._json(409, {"error": str(exc)})
         except OSError as exc:
@@ -699,26 +748,16 @@ class LocalHandler(BaseHTTPRequestHandler):
         title = payload.get("title", "Choose a local folder")
         if not isinstance(title, str) or len(title) > 100:
             raise ValueError("Invalid dialog title")
-        manager = self.server.jobs
-        with manager.lock:
-            if manager.picking or any(j["status"] in ACTIVE for j in manager.jobs.values()):
-                raise RuntimeError("Another job or folder dialog is already active")
-            manager.picking = True
-        root = None
         try:
-            import tkinter
-            from tkinter import filedialog
-            root = tkinter.Tk()
-            root.withdraw()
-            selected = filedialog.askdirectory(parent=root, title=title, mustexist=True)
-            self._json(200, {"path": selected or None})
-        except Exception:
+            selected = self.server.jobs.pick_folder(title)
+        except subprocess.TimeoutExpired:
+            self._json(504, {"error": "The folder dialog closed after two minutes",
+                             "code": "folder_picker_timeout"})
+        except (OSError, ValueError) as exc:
+            logger.warning("Native folder picker unavailable: %s", exc)
             self._json(503, {"error": "Native folder picker unavailable; type or paste a folder path"})
-        finally:
-            if root is not None:
-                root.destroy()
-            with manager.lock:
-                manager.picking = False
+        else:
+            self._json(200, {"path": selected})
 
 
 def main(argv=None):

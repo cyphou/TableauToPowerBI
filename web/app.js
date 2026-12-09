@@ -9,7 +9,8 @@
   const terminalStatuses = new Set(["not_run", "succeeded", "failed", "cancelled"]);
   const state = {
     token: null, connected: false, jobs: [], selectedId: null,
-    submitting: false, picking: false, uncertain: false, refreshPromise: null, timer: null,
+    submitting: false, picking: false, folderPickerOpen: false, uncertain: false,
+    refreshPromise: null, timer: null,
     pendingNative: null, lastAnnouncement: "",
     connectionLabel: "connecting", pollingLabel: "connecting",
     networkMessage: null, actionMessage: null, actionError: false, validationAction: null
@@ -20,10 +21,11 @@
   let followedJob = null;
 
   class ApiError extends Error {
-    constructor(describe, status = 0) {
+    constructor(describe, status = 0, code = null) {
       super();
       this.describe = describe;
       this.status = status;
+      this.code = code;
     }
 
     get message() {
@@ -61,7 +63,7 @@
   // All calls are same-origin. Polling and submission explicitly await each other.
   async function api(path, options = {}, timeoutMs = 20000) {
     const controller = new AbortController();
-    const timeout = timeoutMs === null ? null : setTimeout(() => controller.abort(), timeoutMs);
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetch(path, {
         ...options, credentials: "same-origin", cache: "no-store",
@@ -81,7 +83,8 @@
       if (!response.ok) {
         const detail = data && typeof data.error === "string" ? data.error :
           data && typeof data.message === "string" ? data.message : response.statusText;
-        throw new ApiError(() => `HTTP ${response.status} — ${detail || t("refused")}`, response.status);
+        throw new ApiError(() => `HTTP ${response.status} — ${detail || t("refused")}`,
+          response.status, data?.code);
       }
       return data;
     } catch (error) {
@@ -168,7 +171,8 @@
 
   function updateControls() {
     const active = state.jobs.some(isActive);
-    const disabled = !state.connected || active || state.submitting || state.picking || state.uncertain;
+    const disabled = !state.connected || active || state.submitting || state.picking ||
+      state.folderPickerOpen || state.uncertain;
     document.querySelectorAll(".job-action, .folder-browse").forEach((button) => {
       button.disabled = disabled;
     });
@@ -177,7 +181,8 @@
     $("run-activity").hidden = !state.connected || !activeStatuses.has($("run-overview").dataset.state);
     $("availability-hint").textContent = t(state.submitting ? "sending" :
       state.picking ? "pickingFolder" : state.uncertain ? "uncertain" :
-        !state.connected ? "needsConnection" : active ? "busy" : "ready");
+        !state.connected ? "needsConnection" :
+          state.folderPickerOpen ? "folderPickerOpen" : active ? "busy" : "ready");
     form.setAttribute("aria-busy", state.submitting || state.picking ? "true" : "false");
   }
 
@@ -205,6 +210,7 @@
           throw new ApiError(() => t("invalidJobs"));
         }
         state.jobs = sortedJobs(jobs.map(normalizeJob));
+        state.folderPickerOpen = data.folder_picker_open === true;
         if (!state.selectedId || !state.jobs.some((job) => job.id === state.selectedId)) {
           state.selectedId = state.jobs.length ? state.jobs[0].id : null;
         }
@@ -489,11 +495,23 @@
   }
 
   function canLaunch() {
+    if (state.folderPickerOpen) {
+      showMessage(() => t("folderPickerOpen"), true);
+      return false;
+    }
     if (!state.connected || state.submitting || state.picking || state.uncertain || state.jobs.some(isActive)) {
       showMessage(() => t("launchUnavailable"), true);
       return false;
     }
     return true;
+  }
+
+  function conflictMessage(error) {
+    if (error.status !== 409) return null;
+    if (error.code === "folder_picker_open") return () => t("folderPickerOpen");
+    if (error.code === "job_active") return () => t("busy");
+    if (error.code === "server_stopping") return () => t("needsConnection");
+    return null;
   }
 
   async function pickFolder(field, title) {
@@ -502,14 +520,14 @@
     updateControls();
     showMessage(() => t("pickingFolder"));
     try {
-      // A user may spend longer than the API timeout browsing the native dialog.
+      // Give the server's two-minute dialog timeout time to return its response.
       const data = await api("/api/pick-folder", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Local-Token": state.token },
         body: JSON.stringify({ title: t(title) })
-      }, null);
+      }, 135000);
       if (!data || (data.path !== null && (typeof data.path !== "string" || !data.path))) {
-        throw new ApiError(() => t("folderPickerFallback"));
+        throw new ApiError(() => t("folderPickerFallback"), 503);
       }
       if (data.path !== null) {
         $(`${field}-dir`).value = data.path;
@@ -521,12 +539,14 @@
         state.token = null;
         connection(false, () => t("renewSession", { detail: error.message }));
       }
-      showMessage(() => error.status === 503 ? t("folderPickerFallback") :
-        `${error.message} ${t("folderPickerFallback")}`, true);
+      const message = conflictMessage(error) ?? (() => error.code === "folder_picker_timeout" ?
+        t("folderPickerTimeout") : error.status === 503 ? t("folderPickerFallback") : error.message);
+      showMessage(message, true);
     } finally {
       state.picking = false;
       updateControls();
       $(`${field}-dir`).focus({ preventScroll: true });
+      void refresh();
     }
   }
 
@@ -539,6 +559,10 @@
     try {
       // Let any already-started poll finish before posting; never overlap requests.
       if (state.refreshPromise) await state.refreshPromise;
+      if (state.folderPickerOpen) {
+        showMessage(() => t("folderPickerOpen"), true);
+        return;
+      }
       if (!state.connected || state.jobs.some(isActive) || !state.token) {
         showMessage(() => t("notSent"), true);
         return;
@@ -569,7 +593,8 @@
       } else if (error.status === 401 || error.status === 403) {
         connection(false, () => t("renewSession", { detail: error.message }));
       }
-      showMessage(() => `${jobLabel(payload.action)} · ${error.message}${uncertain ? ` ${t("avoidDuplicate")}` : ""}`, true);
+      showMessage(conflictMessage(error) ?? (() =>
+        `${jobLabel(payload.action)} · ${error.message}${uncertain ? ` ${t("avoidDuplicate")}` : ""}`), true);
     } finally {
       state.submitting = false;
       updateControls();

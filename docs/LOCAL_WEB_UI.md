@@ -105,7 +105,9 @@ not establish successful native refresh or parity.
 
 **Browse…** opens a system folder dialog on the computer running the local
 server. Choosing a folder fills in its absolute path without uploading files.
-You can also type or paste either path directly.
+You can also type or paste either path directly. Only one picker can be open at
+a time, and new jobs wait until it closes. If the dialog stays open, the
+runner closes it after two minutes and re-enables browsing and migration.
 
 The equivalent core-engine command is:
 
@@ -193,6 +195,9 @@ does not complete N5 operational acceptance or prove deployment readiness.
   automatically retried.
 - **The folder dialog is unavailable:** it requires a graphical desktop and
   Tkinter on the server. Type or paste an absolute local path instead.
+- **A folder dialog is already open:** locate the system dialog and select a
+  folder or cancel it. Opening another tab or reloading the page does not close
+  it; the runner releases it after two minutes if left open.
 - **A job fails:** review the job error and technical log, and verify that the
   process can read the source folder and write to the chosen output directory.
   Some optional readers require an appropriate locally installed dependency.

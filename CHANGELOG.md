@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Close an unattended local folder picker after two minutes and distinguish an
+  open picker from a running migration in the browser UI.
 - In the local browser UI, show complete and partial batch conversions with no
   failed items as completed with warnings. The engine exit code, individual
   quality grades, and full ZIP eligibility are unchanged.

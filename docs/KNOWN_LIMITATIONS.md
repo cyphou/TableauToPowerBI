@@ -10,8 +10,8 @@ This document lists known limitations and approximations in the Tableau to Power
 
 The supported guided UI is the [local browser runner](LOCAL_WEB_UI.md), not a
 packaged Windows application. It accepts separate, non-nested local source
-and output paths; the current page uses manual path entry, not folder/ZIP
-upload, a Server task, or a Browse button. The optional upload UI and REST API
+and output paths through manual entry or a local folder picker. It does not
+accept folder/ZIP uploads or run Server tasks. The optional upload UI and REST API
 have separate source-confinement rules.
 
 The runner binds to loopback, keeps a bounded in-memory history, and allows
