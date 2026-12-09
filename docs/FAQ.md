@@ -925,7 +925,10 @@ print(result)  # {"valid": True, "files_checked": 15, "errors": []}
 results = ArtifactValidator.validate_directory("artifacts/powerbi_projects/")
 ```
 
-The validator checks: `.pbip` JSON, Report directory (report.json, pages, visuals), SemanticModel directory (model.tmdl starts with `model Model`, table TMDLs).
+The validator checks: `.pbip` JSON, Report structure (`report.json`, pages,
+visuals) when the manifest declares a Report artifact, and SemanticModel
+structure (`model.tmdl` starts with `model Model`, table TMDLs).
+SemanticModel-only projects do not require a Report directory.
 
 ### How do I deploy to Microsoft Fabric?
 

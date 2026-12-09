@@ -13,6 +13,7 @@ import time
 import unittest
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from urllib.parse import quote
 
@@ -350,6 +351,7 @@ class TestLocalHTTP(_LocalFixture):
         self.assets.mkdir()
         self.asset_bytes = {
             "index.html": b"<!doctype html><title>Local migration</title>",
+            "i18n.js": b"'use strict';",
             "app.js": b"'use strict';",
             "style.css": b"body { color: black; }",
         }
@@ -427,16 +429,40 @@ class TestLocalHTTP(_LocalFixture):
 
     def test_assets_are_exactly_allowlisted(self):
         for route, name in [("/", "index.html"), ("/index.html", "index.html"),
-                            ("/app.js", "app.js"), ("/style.css", "style.css")]:
+                            ("/i18n.js", "i18n.js"), ("/app.js", "app.js"),
+                            ("/style.css", "style.css")]:
             with self.subTest(route=route):
                 status, headers, body = self.request(route)
                 self.assertEqual(status, 200)
                 self.assertEqual(body, self.asset_bytes[name])
                 self.assertIn("default-src 'self'", headers["Content-Security-Policy"])
+                if name.endswith(".js"):
+                    self.assertEqual(headers["Content-Type"], "text/javascript; charset=utf-8")
         for route in ["/local_server.py", "/../local_server.py",
                       "/%2e%2e/local_server.py", "/api/unknown"]:
             with self.subTest(route=route):
                 self.assertEqual(self.request(route)[0], 404)
+        self.assertEqual(json.loads(self.request("/api/jobs")[2]), {"jobs": []})
+        self.popen.assert_not_called()
+
+    def test_folder_picker_returns_selection_or_cancel_without_creating_a_job(self):
+        root = Mock()
+        dialog = Mock()
+        dialog.askdirectory.side_effect = [str(self.source), ""]
+        tkinter = SimpleNamespace(Tk=lambda: root, filedialog=dialog)
+
+        with patch.dict(sys.modules, {"tkinter": tkinter}):
+            for expected in [str(self.source), None]:
+                status, _, body = self.post(
+                    {"title": "Choose source"}, path="/api/pick-folder",
+                )
+                self.assertEqual(status, 200, body)
+                self.assertEqual(json.loads(body), {"path": expected})
+
+        dialog.askdirectory.assert_called_with(
+            parent=root, title="Choose source", mustexist=True,
+        )
+        self.assertEqual(root.destroy.call_count, 2)
         self.assertEqual(json.loads(self.request("/api/jobs")[2]), {"jobs": []})
         self.popen.assert_not_called()
 

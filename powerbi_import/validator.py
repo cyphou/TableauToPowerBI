@@ -1353,7 +1353,7 @@ class ArtifactValidator:
     @classmethod
     def validate_project(cls, project_dir):
         """
-        Validate a complete .pbip project directory.
+        Validate a .pbip project directory, including model-only projects.
 
         Args:
             project_dir: Path to the .pbip project directory
@@ -1379,11 +1379,30 @@ class ArtifactValidator:
 
         # Check .pbip file
         pbip_file = project_dir / f'{report_name}.pbip'
+        model_only_project = False
         if pbip_file.exists():
             files_checked += 1
             valid, err = cls.validate_json_file(pbip_file)
             if not valid:
                 errors.append(err)
+            elif len(list(project_dir.glob('*.pbip'))) == 1:
+                try:
+                    with open(pbip_file, 'r', encoding='utf-8') as f:
+                        manifest = json.load(f)
+                except (json.JSONDecodeError, OSError) as exc:
+                    logger.debug("Could not inspect PBIP artifact declarations in %s: %s",
+                                 pbip_file, exc)
+                else:
+                    artifacts = (
+                        manifest.get('artifacts', [])
+                        if isinstance(manifest, dict) else []
+                    )
+                    model_only_project = bool(artifacts) and all(
+                        isinstance(item, dict)
+                        and 'semanticModel' in item
+                        and 'report' not in item
+                        for item in artifacts
+                    )
         else:
             errors.append(f'Missing .pbip file: {pbip_file.name}')
 
@@ -1474,7 +1493,7 @@ class ArtifactValidator:
                                                     warnings.extend(pbir_errs)
                                             except (json.JSONDecodeError, OSError) as exc:
                                                 logger.debug("PBIR structural validation skipped for %s: %s", visual_json, exc)
-        else:
+        elif not model_only_project:
             errors.append(f'Missing Report directory: {report_dir.name}')
 
         # Check SemanticModel directory

@@ -177,6 +177,46 @@ class TestValidatorIntegration(unittest.TestCase):
         # Should pass or have only warnings (not errors)
         self.assertIsNotNone(result)
 
+    def _make_semantic_model_only_project(self, name, artifacts):
+        project_dir = os.path.join(self.temp_dir, name)
+        definition_dir = os.path.join(
+            project_dir, f'{name}.SemanticModel', 'definition')
+        os.makedirs(definition_dir)
+        with open(os.path.join(project_dir, f'{name}.pbip'), 'w',
+                  encoding='utf-8') as f:
+            json.dump({'artifacts': artifacts}, f)
+        with open(os.path.join(definition_dir, 'model.tmdl'), 'w',
+                  encoding='utf-8') as f:
+            f.write('model Model\n')
+        return project_dir
+
+    def test_validate_semantic_model_only_project(self):
+        project_dir = self._make_semantic_model_only_project(
+            'ModelOnly',
+            [{'semanticModel': {'path': 'ModelOnly.SemanticModel'}}],
+        )
+
+        result = ArtifactValidator.validate_project(project_dir)
+
+        self.assertTrue(result['valid'], result['errors'])
+        self.assertFalse(any('Missing Report directory' in error
+                             for error in result['errors']))
+
+    def test_report_artifact_still_requires_report_directory(self):
+        project_dir = self._make_semantic_model_only_project(
+            'ReportRequired',
+            [
+                {'semanticModel': {'path': 'ReportRequired.SemanticModel'}},
+                {'report': {'path': 'ReportRequired.Report'}},
+            ],
+        )
+
+        result = ArtifactValidator.validate_project(project_dir)
+
+        self.assertFalse(result['valid'])
+        self.assertIn('Missing Report directory: ReportRequired.Report',
+                      result['errors'])
+
 
 class TestMigrationReportIntegration(unittest.TestCase):
     """Tests for migration report generation after pipeline."""

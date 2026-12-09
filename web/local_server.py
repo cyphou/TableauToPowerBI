@@ -51,6 +51,13 @@ EXCLUDED_DIRS = {
     "source_snapshots", ".source_snapshots",
 }
 SECRET_NAMES = {".env", "credentials.json", "secrets.json", "config.json"}
+UI_ASSETS = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/i18n.js": ("i18n.js", "text/javascript; charset=utf-8"),
+    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/style.css": ("style.css", "text/css; charset=utf-8"),
+}
 ACTIVE = {"queued", "running"}
 logger = logging.getLogger(__name__)
 
@@ -592,19 +599,21 @@ class LocalHandler(BaseHTTPRequestHandler):
                 self._file(file, artifact=True)
             elif path.startswith("/api/download/"):
                 self._download(self._job(path.removeprefix("/api/download/")))
-            elif path in ("/", "/index.html", "/app.js", "/style.css"):
-                self._file(WEB_ROOT / ("index.html" if path == "/" else path[1:]))
+            elif path in UI_ASSETS:
+                name, content_type = UI_ASSETS[path]
+                self._file(WEB_ROOT / name, content_type=content_type)
             else:
                 self._json(404, {"error": "Not found"})
         except (ValueError, OSError) as exc:
             self._json(404, {"error": str(exc)})
 
-    def _file(self, path, artifact=False):
+    def _file(self, path, artifact=False, *, content_type=None):
         _no_links(path)
         with path.open("rb") as handle:
             self._serving_artifact = artifact
             self.send_response(200)
-            self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+            self.send_header("Content-Type", content_type or mimetypes.guess_type(path.name)[0]
+                             or "application/octet-stream")
             self.send_header("Content-Length", str(os.fstat(handle.fileno()).st_size))
             if artifact:
                 # end_headers enforces sandbox even for a top-level artifact tab.

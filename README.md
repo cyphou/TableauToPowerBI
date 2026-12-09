@@ -1294,7 +1294,10 @@ result = ArtifactValidator.validate_project("artifacts/powerbi_projects/MyReport
 # {"valid": True, "files_checked": 15, "errors": []}
 ```
 
-The validator checks `.pbip` JSON, `report.json`, `model.tmdl`, page/visual structure, and `sortByColumn` cross-references.
+The validator checks `.pbip` JSON, `report.json`, `model.tmdl`, page/visual
+structure, and `sortByColumn` cross-references. A Report directory is required
+only when the `.pbip` manifest declares a Report artifact; semantic-model-only
+projects are supported.
 
 ---
 

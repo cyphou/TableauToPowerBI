@@ -147,12 +147,13 @@ measurements are recorded in the [roadmap](ROADMAP.md#local-browser-slice--bound
    start/end years, `report`/`enterprise`/`production` quality policy and
    resume. These forward to the existing batch engine; they do not change
    unsupported Prep dialects or prove refresh/deployment.
-4. Inspect job logs and generated artifact reports. The backend exposes
-   supported HTML/JSON/image/PBIP/ZIP artifacts and a generated-output ZIP
-   after a job finishes. A completed job or downloadable ZIP is not proof of
-   runtime correctness. The ZIP is filtered, not a full source backup; staged
-   data and screenshots can still be private. Use a dedicated output folder
-   and review its contents before sharing.
+4. Inspect job logs and generated artifact reports. A batch with both complete
+   and partial conversions and no failed items is shown as **Completed with
+   warnings**. The full generated-output ZIP button is reserved for successful
+   migrations. Neither a completed job nor a downloadable ZIP proves runtime
+   correctness. The ZIP is filtered, not a full source backup; staged data and
+   screenshots can still be private. Use a dedicated output folder and review
+   its contents before sharing.
 
 Native diagnostics are separate actions and require explicit confirmation:
 

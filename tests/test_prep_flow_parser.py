@@ -297,6 +297,49 @@ class TestConvertPrepExpression(unittest.TestCase):
             ):
                 _convert_prep_expression_to_m(expression)
 
+    def test_datepart_maps_verified_direct_units_to_m(self):
+        functions = {
+            'year': 'Date.Year',
+            'month': 'Date.Month',
+            'day': 'Date.Day',
+            'hour': 'DateTime.Hour',
+            'minute': 'DateTime.Minute',
+            'second': 'DateTime.Second',
+        }
+        for part, function in functions.items():
+            expression = f"DATEPART('{part}', [Timestamp])"
+            with self.subTest(part=part):
+                result = _convert_prep_expression_to_m(expression)
+                self.assertEqual(result, f'{function}([Timestamp])')
+                step_name, step_expression = _convert_action_to_m_step(
+                    'AddColumn',
+                    {'columnName': 'PartValue', 'expression': expression,
+                     'columnType': 'integer'},
+                    {},
+                )
+                query = (
+                    'let Source = #table({"Timestamp"}, '
+                    '{{#datetime(2026, 1, 1, 10, 20, 30)}}),\n'
+                    f'    {step_name} = {step_expression.replace("{prev}", "Source")}\n'
+                    f'in {step_name}'
+                )
+                self.assertEqual(validate_m_query(query), [])
+
+    def test_datepart_requires_a_literal_supported_part_and_field(self):
+        for expression, message in (
+                ('DATEPART([Part], [Timestamp])', 'literal date part'),
+                ('DATEPART("week", [Timestamp])', 'verified Power Query mapping'),
+                ('DATEPART("hour", [Timestamp] + 1)', 'simple field-reference'),
+                ('DATEPART("hour", [Timestamp], "monday")', 'supported explicit')):
+            with self.subTest(expression=expression), self.assertRaisesRegex(
+                ValueError, message
+            ):
+                _convert_prep_expression_to_m(expression)
+
+    def test_datename_requires_explicit_locale_semantics(self):
+        with self.assertRaisesRegex(ValueError, 'DATENAME.*locale semantics'):
+            _convert_prep_expression_to_m('DATENAME("weekday", [Timestamp])')
+
     def test_datepart_text_inside_string_literal_is_preserved(self):
         expression = "'DATEPART(\"dayofweek\", [Date])'"
         self.assertEqual(

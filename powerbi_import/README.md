@@ -68,7 +68,9 @@ Generates Power Query M queries for the different data source types.
 
 ### `validator.py`
 
-Validates `.pbip` projects (JSON, TMDL, report structure) before opening in PBI Desktop.
+Validates `.pbip` projects (JSON, TMDL, and report structure when declared)
+before opening in PBI Desktop. SemanticModel-only projects do not require a
+Report directory.
 
 ### `migration_report.py`
 

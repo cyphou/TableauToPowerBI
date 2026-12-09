@@ -662,9 +662,16 @@ schemas described in the scope contract above.
 | `YEAR(date)` | `Date.Year([col])` | |
 | `MONTH(date)` | `Date.Month([col])` | |
 | `DAY(date)` | `Date.Day([col])` | |
+| `DATEPART('year', [field])` | `Date.Year([field])` | Supported for a literal unit and simple field-reference operand only. |
+| `DATEPART('month', [field])` | `Date.Month([field])` | Supported for a literal unit and simple field-reference operand only. |
+| `DATEPART('day', [field])` | `Date.Day([field])` | Supported for a literal unit and simple field-reference operand only. |
+| `DATEPART('hour', [field])` | `DateTime.Hour([field])` | Supported for a literal unit and simple field-reference operand only. |
+| `DATEPART('minute', [field])` | `DateTime.Minute([field])` | Supported for a literal unit and simple field-reference operand only. |
+| `DATEPART('second', [field])` | `DateTime.Second([field])` | Supported for a literal unit and simple field-reference operand only. |
 | `DATEPART('quarter', date)` | Not supported | Prep conversion raises `ValueError`; no automatic `Date.QuarterOfYear` mapping is implemented. |
 | `DATEPART('week', date)` | Not supported | Prep conversion raises `ValueError`; week-start and numbering semantics are not inferred. |
 | `DATEPART('dayofweek', date)` | Not supported | Prep conversion raises `ValueError`; weekday numbering semantics are not inferred. |
+| `DATENAME(part, date)` | Not supported | Prep conversion raises `ValueError`; locale-sensitive name semantics are not explicitly defined. |
 | `DATEADD('month', n, date)` | `Date.AddMonths([col], n)` | |
 | `DATEADD('day', n, date)` | `Date.AddDays([col], n)` | |
 | `DATEADD('year', n, date)` | `Date.AddYears([col], n)` | |

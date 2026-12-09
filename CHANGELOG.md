@@ -4,6 +4,14 @@
 
 ## Unreleased
 
+- In the local browser UI, show complete and partial batch conversions with no
+  failed items as completed with warnings. The engine exit code, individual
+  quality grades, and full ZIP eligibility are unchanged.
+- Avoid a false missing-Report error when validating a `.pbip` manifest that
+  declares only a SemanticModel artifact.
+- Convert Prep `DATEPART` for literal year, month, day, hour, minute and second
+  units on simple field references; other units and locale-sensitive `DATENAME`
+  remain unsupported.
 - Allow up to three attempts to publish Tableau datasource extracts atomically
   on Windows access-denied or sharing errors. If extraction still fails,
   show the extraction error before missing-project symptoms in openability

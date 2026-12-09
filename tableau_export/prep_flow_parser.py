@@ -1625,6 +1625,14 @@ _PREP_TRIM_SPLIT_EXPR = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 _PREP_FIELD_REF = re.compile(r'^\[([^\]\r\n]+)\]$')
+_PREP_DATEPART_M_FUNCTIONS = {
+    'year': 'Date.Year',
+    'month': 'Date.Month',
+    'day': 'Date.Day',
+    'hour': 'DateTime.Hour',
+    'minute': 'DateTime.Minute',
+    'second': 'DateTime.Second',
+}
 
 
 def _prep_split_expression(expression):
@@ -1713,10 +1721,37 @@ def _convert_prep_expression_to_m(expression):
         r'\[(?:[^\]]|\]\])*\]|"(?:[^"]|"")*"|\'(?:[^\']|\'\')*\'',
         protect_token, expr,
     )
+    datepart_pattern = (
+        r'\bDATEPART\s*\(\s*(\x01\d+\x02)\s*,\s*(\x01\d+\x02)\s*\)'
+    )
+
+    def convert_datepart(match):
+        part_marker, field_marker = match.groups()
+        part_value = protected[int(part_marker[1:-1])]
+        part_match = re.fullmatch(r'"((?:[^"]|"")*)"', part_value)
+        if part_match is None:
+            raise ValueError('Prep DATEPART requires a literal date part')
+        part = part_match.group(1).replace('""', '"').lower()
+        function = _PREP_DATEPART_M_FUNCTIONS.get(part)
+        if function is None:
+            raise ValueError(
+                f'Prep DATEPART {part!r} has unsupported semantics; '
+                'no verified Power Query mapping')
+        field_value = protected[int(field_marker[1:-1])]
+        if _PREP_FIELD_REF.fullmatch(field_value) is None:
+            raise ValueError(
+                'Prep DATEPART requires a simple field-reference operand')
+        return f'{function}({field_value})'
+
+    expr = re.sub(datepart_pattern, convert_datepart, expr, flags=re.IGNORECASE)
     if re.search(r'\bDATEPART\s*\(', expr, flags=re.IGNORECASE):
         raise ValueError(
             'Prep DATEPART requires a supported explicit date-part mapping/semantics '
-            'and cannot pass through to M'
+            'and simple field-reference operand; it cannot pass through to M'
+        )
+    if re.search(r'\bDATENAME\s*\(', expr, flags=re.IGNORECASE):
+        raise ValueError(
+            'Prep DATENAME requires explicit locale semantics and cannot pass through to M'
         )
 
     def convert_ifnull(match):

@@ -57,16 +57,24 @@ python web\local_server.py --no-browser
 On other platforms, run the same Python commands from a terminal, using the
 local platform's path separators.
 
+Use **Interface language** in the page header to switch between English,
+French, Brazilian Portuguese, Spanish, German, Italian, Dutch, Polish,
+Japanese, and Simplified Chinese. The page initially follows the browser's
+preferred supported language, falling back to French. Only the selected UI
+language is saved in the browser for this local address; changing it does not
+change the model culture, paths, migration options, or running job. Engine
+logs, server error details, and generated reports retain their original language.
+
 To stop the runner and its managed migration process, return to the terminal
 and press Ctrl+C. Closing the browser tab alone does not cancel a running
 job. Do not expose the loopback runner on a network interface.
 
 ## Run a migration
 
-1. Enter the absolute path to the source folder containing Tableau workbooks.
+1. Select **Browse…** for the source folder containing Tableau workbooks.
    Use a folder even when migrating one workbook; generation follows the
    engine's batch workflow.
-2. Enter an absolute path to a local output folder.
+2. Select **Browse…** for the local output folder.
    Source and output folders must be separate, non-nested local directories;
    network shares are not accepted.
 3. Select the Power BI project or local Fabric artifact format and, if needed,
@@ -81,19 +89,23 @@ job. Do not expose the loopback runner on a network interface.
    into the project's `Data/` folder and bound by its absolute path; loose
    native files and packaged non-Excel files are not copied.
    Power BI loads native rows at refresh. Retained Hyper data still export.
-4. Start the migration and follow its real status and technical log.
+4. Start the migration and follow its status, elapsed time, and technical log.
+   The activity bar is indeterminate: it is not a completion percentage.
+   A batch that produces both complete and partial conversions with no failed
+   items is shown as **Completed with warnings**, not as a full success.
 5. Open the generated reports or project artifacts from the result list, or
    download the completed output as a ZIP.
+   The file list scrolls separately and indicates when the server limits it;
+   the output folder contains the full set of files.
 
 Copied Excel workbooks contain source data, including all sheets and metadata.
 Treat their output ZIPs accordingly and keep them out of repositories. Moving
 the project requires updating absolute Excel source paths; copying alone does
 not establish successful native refresh or parity.
 
-The browser cannot browse or upload folders from the local computer. Enter or
-paste the absolute paths directly into the two folder fields.
-The backend retains an optional native folder-picker endpoint, but the current
-page does not expose a Browse button; this is not the removed desktop UI.
+**Browse…** opens a system folder dialog on the computer running the local
+server. Choosing a folder fills in its absolute path without uploading files.
+You can also type or paste either path directly.
 
 The equivalent core-engine command is:
 
@@ -173,17 +185,25 @@ does not complete N5 operational acceptance or prove deployment readiness.
 
 - **Page is unavailable:** confirm that the local runner is still open in its
   terminal and use the exact `127.0.0.1` URL and port it printed.
-- **Browser cannot connect or the session expires:** choose **Réessayer la
-  connexion**. This refreshes local job status; it does not resubmit a
+- **Browser cannot connect or the session expires:** choose **Retry connection**
+  (in the selected language). This refreshes local job status; it does not resubmit a
   migration.
 - **The request may have been accepted but the connection timed out:** refresh
   the task list before attempting anything again. Ambiguous requests are never
   automatically retried.
-- **No folder Browse button:** the current page intentionally uses typed or
-  pasted absolute local paths.
+- **The folder dialog is unavailable:** it requires a graphical desktop and
+  Tkinter on the server. Type or paste an absolute local path instead.
 - **A job fails:** review the job error and technical log, and verify that the
   process can read the source folder and write to the chosen output directory.
   Some optional readers require an appropriate locally installed dependency.
+- **Completed with warnings:** the batch summary confirms complete and partial
+  conversions, with no failed items. Review partial conversions in the
+  consolidated report if available, or in the technical log. The original exit
+  message remains under **Technical details**. Neither per-item quality grades
+  nor eligibility for the full ZIP change.
+- **Migration incomplete:** the engine returned its incomplete-batch code, but
+  the result does not meet the warning criteria. Check the consolidated report
+  or technical log; available files do not establish successful validation.
 - **A generated report does not open from its link:** make sure the runner is
   still running. The application serves permitted generated reports from the
   selected job's output directory.
